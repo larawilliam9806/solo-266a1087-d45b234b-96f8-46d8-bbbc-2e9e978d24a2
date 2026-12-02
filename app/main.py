@@ -11,6 +11,7 @@ from fastapi import FastAPI
 
 from . import __version__
 from .decoding import greedy_decode, speculative_decode
+from .impact import analyze_batch
 from .models import (
     BOS_ID,
     DRAFT_FILE,
@@ -29,6 +30,8 @@ from .schemas import (
     RoundTraceOut,
     SpeculativeDecodeRequest,
     SpeculativeDecodeResponse,
+    WeightChangeAnalysisRequest,
+    WeightChangeAnalysisResponse,
 )
 
 
@@ -119,4 +122,46 @@ def greedy_decode_endpoint(req: GreedyDecodeRequest) -> GreedyDecodeResponse:
         num_tokens=len(result.token_ids),
         stop_reason=result.stop_reason,  # type: ignore[arg-type]
         num_target_model_calls=result.num_target_model_calls,
+    )
+
+
+@app.post(
+    "/v1/weight-change-analysis",
+    response_model=WeightChangeAnalysisResponse,
+    summary="按拟改表项判定留存试跑记录的沿用级别",
+)
+@app.post(
+    "/v1/weight-impact-analysis",
+    response_model=WeightChangeAnalysisResponse,
+    include_in_schema=False,
+)
+@app.post(
+    "/v1/analyze-weight-changes",
+    response_model=WeightChangeAnalysisResponse,
+    include_in_schema=False,
+)
+def weight_change_analysis_endpoint(
+    req: WeightChangeAnalysisRequest,
+) -> WeightChangeAnalysisResponse:
+    """Triage retained speculative-decoding records against proposed weight edits.
+
+    The request carries a batch of original ``(request, response)`` trial
+    records plus several draft/target table patch sets keyed by token context.
+    For every patch set x record the service replays the retained rounds with
+    the *online* weights (read-only) and returns one of:
+
+    * ``full_reuse`` 完整沿用 -- no footprint; the record stands as-is;
+    * ``reuse_with_completion`` 沿用补全 -- emitted tokens unchanged but
+      trace/unused predictions change; counterfactual details are returned;
+    * ``rerun_required`` 需重跑 -- the change reaches an emitted chunk and the
+      later retained rounds can no longer be aligned (earliest round given);
+    * ``invalid`` 记录无效 -- missing rounds or un-reconstructable sequence.
+
+    No decoding is re-run for the submitted records and the online weights
+    are never modified.
+    """
+    return analyze_batch(  # type: ignore[return-value]
+        req.model_dump(mode="json"),
+        app.state.draft,
+        app.state.target,
     )

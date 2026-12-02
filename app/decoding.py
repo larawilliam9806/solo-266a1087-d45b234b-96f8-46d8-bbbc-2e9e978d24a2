@@ -24,6 +24,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Sequence
 
+import numpy as np
+
 from .models import EOS_ID, DraftModel, TargetModel
 
 STOP_EOS = "eos"
@@ -37,6 +39,61 @@ class RoundTrace:
     num_accepted: int            # drafted tokens that matched the target
     appended_token_ids: list[int]  # accepted + correction/bonus (EOS-truncated)
     verified_positions: int      # candidate positions checked this round
+
+
+@dataclass
+class RoundDecision:
+    """Outcome of one verify/accept round (shared by the decoder and the
+    record-based weight-change analysis so both use identical semantics)."""
+
+    candidates: list[int]
+    preds: list[int]
+    num_accepted: int
+    appended: list[int]
+    correction_emitted: bool     # the preds[num_accepted] slot was appended
+    stop_reason: str | None      # STOP_EOS when EOS truncation stopped the round
+
+
+def decide_round(
+    candidates: Sequence[int],
+    preds: Sequence[int] | np.ndarray,
+    generated_before: int,
+    max_new_tokens: int,
+) -> RoundDecision:
+    """Apply the greedy accept/correct rule to one round.
+
+    ``preds`` has ``len(candidates) + 1`` entries (see
+    :meth:`TargetModel.batch_next`).  ``generated_before`` is the number of
+    tokens already emitted before this round; the length cap leaves room for
+    one correction/bonus token only when ``generated_before + num_accepted
+    < max_new_tokens``.  Any EOS in the assembled append list truncates the
+    round at the first EOS (tokens after it are never emitted).
+    """
+    candidates = list(candidates)
+    preds = [int(p) for p in preds]
+    num_accepted = 0
+    for i, cand in enumerate(candidates):
+        if preds[i] == int(cand):
+            num_accepted += 1
+        else:
+            break
+    appended = list(candidates[:num_accepted])
+    correction_emitted = False
+    if generated_before + num_accepted < max_new_tokens:
+        appended.append(preds[num_accepted])
+        correction_emitted = True
+    stop_reason: str | None = None
+    if EOS_ID in appended:
+        appended = appended[: appended.index(EOS_ID) + 1]
+        stop_reason = STOP_EOS
+    return RoundDecision(
+        candidates=candidates,
+        preds=preds,
+        num_accepted=num_accepted,
+        appended=appended,
+        correction_emitted=correction_emitted,
+        stop_reason=stop_reason,
+    )
 
 
 @dataclass
@@ -90,23 +147,13 @@ def speculative_decode(
         num_target_calls += 1
         total_verified += len(candidates)
 
-        # 3) accept the longest matching prefix of candidates
-        num_accepted = 0
-        for i, cand in enumerate(candidates):
-            if int(preds[i]) == cand:
-                num_accepted += 1
-            else:
-                break
-        appended = list(candidates[:num_accepted])
-        # correction on mismatch, or bonus token when everything matched;
-        # only appended if the length cap still leaves room
-        if len(generated) + num_accepted < max_new_tokens:
-            appended.append(int(preds[num_accepted]))
-
-        # stop at the first EOS: anything drafted past it is discarded
-        if EOS_ID in appended:
-            appended = appended[: appended.index(EOS_ID) + 1]
-            stop_reason = STOP_EOS
+        # 3) accept the longest matching prefix; correction on mismatch or
+        #    free bonus when everything matched; apply cap/EOS truncation.
+        decision = decide_round(
+            candidates, preds, len(generated), max_new_tokens
+        )
+        num_accepted = decision.num_accepted
+        appended = decision.appended
 
         generated.extend(appended)
         seq.extend(appended)
@@ -119,7 +166,8 @@ def speculative_decode(
                 verified_positions=len(candidates),
             )
         )
-        if stop_reason == STOP_EOS:
+        if decision.stop_reason == STOP_EOS:
+            stop_reason = STOP_EOS
             break
 
     return DecodeResult(

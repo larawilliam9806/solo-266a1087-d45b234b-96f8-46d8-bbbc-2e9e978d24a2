@@ -107,6 +107,28 @@ def _context_pair(seq: Sequence[int]) -> tuple[int, int]:
     return a, b
 
 
+def prediction_context_pairs(
+    prefix: Sequence[int], candidates: Sequence[int]
+) -> list[tuple[int, int]]:
+    """Context ``(prev2, prev1)`` read by each verification prediction.
+
+    Returns ``len(candidates) + 1`` pairs; prediction ``i`` is the trigram
+    lookup after ``prefix + candidates[:i]`` (BOS padding for missing
+    history).  Shared by :meth:`TargetModel.batch_next` and the
+    record-based impact analysis so cell usage is counted exactly.
+    """
+    k = len(candidates)
+    n = len(prefix)
+    full = list(prefix) + list(candidates)
+    pairs: list[tuple[int, int]] = []
+    for i in range(k + 1):
+        p = n + i  # position being predicted (index into ``full``)
+        prev1 = full[p - 1] if p - 1 >= 0 else BOS_ID
+        prev2 = full[p - 2] if p - 2 >= 0 else BOS_ID
+        pairs.append((int(prev2), int(prev1)))
+    return pairs
+
+
 @dataclass(frozen=True)
 class DraftModel:
     """Small bigram model used to draft candidate continuations."""
@@ -153,14 +175,9 @@ class TargetModel:
         candidates before ``i`` -- exactly what causal verification requires.
         """
         k = len(candidates)
-        n = len(prefix)
-        full = list(prefix) + list(candidates)
-        prev1 = np.empty(k + 1, dtype=np.int64)
-        prev2 = np.empty(k + 1, dtype=np.int64)
-        for i in range(k + 1):
-            p = n + i  # position being predicted (index into ``full``)
-            prev1[i] = full[p - 1] if p - 1 >= 0 else BOS_ID
-            prev2[i] = full[p - 2] if p - 2 >= 0 else BOS_ID
+        pairs = prediction_context_pairs(prefix, candidates)
+        prev2 = np.fromiter((a for a, _ in pairs), dtype=np.int64, count=k + 1)
+        prev1 = np.fromiter((b for _, b in pairs), dtype=np.int64, count=k + 1)
         # The single batched call: one fancy-index over the trigram table
         # produces the predictions for all k + 1 positions at once.
         return self.table[prev2, prev1]

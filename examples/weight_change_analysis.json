@@ -1,0 +1,354 @@
+{
+  "analysis_id": "example-weight-change-triage",
+  "records": [
+    {
+      "record_id": "rec-eos-walk",
+      "description": "README EOS 示例：round0 中途分歧，round1/2 整轮吻合+bonus，round3 草稿出 EOS 收尾",
+      "request": {
+        "prompt_token_ids": [
+          0
+        ],
+        "max_new_tokens": 32,
+        "max_positions_per_round": 4
+      },
+      "response": {
+        "token_ids": [
+          55,
+          1,
+          9,
+          48,
+          38,
+          37,
+          19,
+          15,
+          35,
+          16,
+          7,
+          49,
+          27,
+          62,
+          64
+        ],
+        "num_tokens": 15,
+        "stop_reason": "eos",
+        "num_target_model_calls": 4,
+        "total_verified_positions": 15,
+        "num_draft_model_calls": 15,
+        "rounds": [
+          {
+            "round_index": 0,
+            "drafted_token_ids": [
+              55,
+              22,
+              45,
+              47
+            ],
+            "num_accepted": 1,
+            "appended_token_ids": [
+              55,
+              1
+            ],
+            "verified_positions": 4
+          },
+          {
+            "round_index": 1,
+            "drafted_token_ids": [
+              9,
+              48,
+              38,
+              37
+            ],
+            "num_accepted": 4,
+            "appended_token_ids": [
+              9,
+              48,
+              38,
+              37,
+              19
+            ],
+            "verified_positions": 4
+          },
+          {
+            "round_index": 2,
+            "drafted_token_ids": [
+              15,
+              35,
+              16,
+              7
+            ],
+            "num_accepted": 4,
+            "appended_token_ids": [
+              15,
+              35,
+              16,
+              7,
+              49
+            ],
+            "verified_positions": 4
+          },
+          {
+            "round_index": 3,
+            "drafted_token_ids": [
+              27,
+              62,
+              64
+            ],
+            "num_accepted": 3,
+            "appended_token_ids": [
+              27,
+              62,
+              64
+            ],
+            "verified_positions": 3
+          }
+        ]
+      }
+    },
+    {
+      "record_id": "rec-cap-walk",
+      "description": "README 长度上限示例：末轮只剩 2 位预算，全接受但无 bonus 预算",
+      "request": {
+        "prompt_token_ids": [
+          0,
+          1
+        ],
+        "max_new_tokens": 12,
+        "max_positions_per_round": 4
+      },
+      "response": {
+        "token_ids": [
+          9,
+          48,
+          38,
+          37,
+          19,
+          15,
+          35,
+          16,
+          7,
+          49,
+          27,
+          62
+        ],
+        "num_tokens": 12,
+        "stop_reason": "max_new_tokens",
+        "num_target_model_calls": 3,
+        "total_verified_positions": 10,
+        "num_draft_model_calls": 10,
+        "rounds": [
+          {
+            "round_index": 0,
+            "drafted_token_ids": [
+              9,
+              48,
+              38,
+              37
+            ],
+            "num_accepted": 4,
+            "appended_token_ids": [
+              9,
+              48,
+              38,
+              37,
+              19
+            ],
+            "verified_positions": 4
+          },
+          {
+            "round_index": 1,
+            "drafted_token_ids": [
+              15,
+              35,
+              16,
+              7
+            ],
+            "num_accepted": 4,
+            "appended_token_ids": [
+              15,
+              35,
+              16,
+              7,
+              49
+            ],
+            "verified_positions": 4
+          },
+          {
+            "round_index": 2,
+            "drafted_token_ids": [
+              27,
+              62
+            ],
+            "num_accepted": 2,
+            "appended_token_ids": [
+              27,
+              62
+            ],
+            "verified_positions": 2
+          }
+        ]
+      }
+    },
+    {
+      "record_id": "rec-incomplete-missing-rounds",
+      "description": "反例：只留存了 round0，却上报完整 token_ids（缺轮，应判 invalid）",
+      "request": {
+        "prompt_token_ids": [
+          0
+        ],
+        "max_new_tokens": 32,
+        "max_positions_per_round": 4
+      },
+      "response": {
+        "token_ids": [
+          55,
+          1,
+          9,
+          48,
+          38,
+          37,
+          19,
+          15,
+          35,
+          16,
+          7,
+          49,
+          27,
+          62,
+          64
+        ],
+        "num_tokens": 15,
+        "stop_reason": "eos",
+        "num_target_model_calls": 4,
+        "total_verified_positions": 15,
+        "num_draft_model_calls": 15,
+        "rounds": [
+          {
+            "round_index": 0,
+            "drafted_token_ids": [
+              55,
+              22,
+              45,
+              47
+            ],
+            "num_accepted": 1,
+            "appended_token_ids": [
+              55,
+              1
+            ],
+            "verified_positions": 4
+          }
+        ]
+      }
+    }
+  ],
+  "change_sets": [
+    {
+      "change_set_id": "cs-01-target-unused-divergence",
+      "label": "目标表 T[22,45] 当前 63→62：在 EOS 记录 round0 中它是分歧后位置 preds[3]（丢弃候选 45,47 之后的批量预测），仅影响未用预测",
+      "table": "target",
+      "entries": [
+        {
+          "context": [
+            22,
+            45
+          ],
+          "new_token_id": 62
+        }
+      ]
+    },
+    {
+      "change_set_id": "cs-02-target-cap-bonus",
+      "label": "目标表 T[27,62] 当前 64→1：在长度上限记录末轮是因预算不足未发出的 bonus（preds[2]）；在 EOS 记录 round3 却是接受 EOS 候选 c[2]=64 的核验预测（preds[2]），角色相反",
+      "table": "target",
+      "entries": [
+        {
+          "context": [
+            27,
+            62
+          ],
+          "new_token_id": 1
+        }
+      ]
+    },
+    {
+      "change_set_id": "cs-03-target-eos-bonus",
+      "label": "目标表 T[62,64] 当前 64→5：EOS 记录 round3 全接受后追加的 bonus preds[3]，被首个 EOS 截断而未发出",
+      "table": "target",
+      "entries": [
+        {
+          "context": [
+            62,
+            64
+          ],
+          "new_token_id": 5
+        }
+      ]
+    },
+    {
+      "change_set_id": "cs-04-target-correction",
+      "label": "目标表 T[0,55] 当前 1→9：EOS 记录 round0 首个分歧位置的纠正 token（preds[1]），会直接改变发出序列",
+      "table": "target",
+      "entries": [
+        {
+          "context": [
+            0,
+            55
+          ],
+          "new_token_id": 9
+        }
+      ]
+    },
+    {
+      "change_set_id": "cs-05-draft-rejected-tail",
+      "label": "草稿表 draft[45] 当前 47→30：EOS 记录 round0 第 4 个起草候选（该轮在位置 1 即分歧，尾部候选全部丢弃）；草稿轨迹仍会变化",
+      "table": "draft",
+      "entries": [
+        {
+          "context": [
+            45
+          ],
+          "new_token_id": 30
+        }
+      ]
+    },
+    {
+      "change_set_id": "cs-06-draft-eos-slot",
+      "label": "草稿表 draft[62] 当前 64(EOS)→5：EOS 记录 round3 末位 EOS 候选被改，草稿不再提前停止（多走 1 步），目标纠正仍还原 EOS，发出序列不变但轮次轨迹/核验数变化",
+      "table": "draft",
+      "entries": [
+        {
+          "context": [
+            62
+          ],
+          "new_token_id": 5
+        }
+      ]
+    },
+    {
+      "change_set_id": "cs-07-draft-first-accepted",
+      "label": "草稿表 draft[0] 当前 55→9：EOS 记录 round0 首个被接受候选（c[0]=55），改变接受数、轮次切分并使后续留存轮次无法对齐",
+      "table": "draft",
+      "entries": [
+        {
+          "context": [
+            0
+          ],
+          "new_token_id": 9
+        }
+      ]
+    },
+    {
+      "change_set_id": "cs-08-draft-unvisited",
+      "label": "草稿表 draft[60] 当前 23→3：两条记录的草稿咨询上下文均不经过 token 60，改动无足迹",
+      "table": "draft",
+      "entries": [
+        {
+          "context": [
+            60
+          ],
+          "new_token_id": 3
+        }
+      ]
+    }
+  ]
+}
